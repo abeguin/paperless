@@ -28,43 +28,46 @@
 #
 # For more extensive installation and update instructions, refer to the
 # documentation.
+networks:
+  internal-kleis:
+    external: false
+
 services:
   broker:
     image: docker.io/library/redis:8
     restart: unless-stopped
+    networks:
+      - internal-kleis
     volumes:
-      - redisdata:/data
+      - redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
   db:
     image: docker.io/library/postgres:17
     restart: unless-stopped
+    networks:
+      - internal-kleis
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - db:/var/lib/postgresql/data
     environment:
       POSTGRES_DB: paperless
       POSTGRES_USER: paperless
       POSTGRES_PASSWORD: paperless
-  webserver:
-    image: ghcr.io/paperless-ngx/paperless-ngx:latest
-    restart: unless-stopped
-    depends_on:
-      - db
-      - broker
-      - gotenberg
-      - tika
-    ports:
-      - "8888:8000"
-    volumes:
-      - ./data:/usr/src/paperless/data
-      - ./media:/usr/src/paperless/media
-      - ./export:/usr/src/paperless/export
-      - ./consume:/usr/src/paperless/consume
-    env_file: docker-compose.env
-    environment:
-      PAPERLESS_REDIS: redis://broker:6379
-      PAPERLESS_DBHOST: db
-      PAPERLESS_TIKA_ENABLED: 1
-      PAPERLESS_TIKA_GOTENBERG_ENDPOINT: http://gotenberg:3000
-      PAPERLESS_TIKA_ENDPOINT: http://tika:9998
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "paperless"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "5"
+
   gotenberg:
     image: docker.io/gotenberg/gotenberg:8.22
     restart: unless-stopped
@@ -74,11 +77,53 @@ services:
       - "gotenberg"
       - "--chromium-disable-javascript=true"
       - "--chromium-allow-list=file:///tmp/.*"
+    networks:
+      - internal-kleis
+    healthcheck:
+      test: [ "CMD", "curl", "-f", "http://localhost:3000/health" ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
   tika:
     image: docker.io/apache/tika:latest
     restart: unless-stopped
+    networks:
+      - internal-kleis
+
+  webserver:
+    image: ghcr.io/paperless-ngx/paperless-ngx:latest
+    restart: unless-stopped
+    depends_on:
+      - db
+      - broker
+      - gotenberg
+      - tika
+    networks:
+      - internal-kleis
+    ports:
+      - "8888:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    volumes:
+      - /Users/afo/paperless/kleis/data:/usr/src/paperless/data
+      - /Users/afo/paperless/kleis/media:/usr/src/paperless/media
+      - /Users/afo/paperless/kleis/export:/usr/src/paperless/export
+      - /Users/afo/paperless/kleis/consume:/usr/src/paperless/consume
+    env_file: docker-compose.env
+    environment:
+      PAPERLESS_REDIS: redis://broker:6379
+      PAPERLESS_DBHOST: db
+      PAPERLESS_TIKA_GOTENBERG_ENDPOINT: http://gotenberg:3000
+      PAPERLESS_TIKA_ENDPOINT: http://tika:9998
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "5"
 volumes:
-  data:
-  media:
-  pgdata:
-  redisdata:
+  db:
+  redis:

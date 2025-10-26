@@ -1,0 +1,98 @@
+networks:
+  internal-afo:
+    external: false
+
+services:
+  broker-afo:
+    image: docker.io/library/redis:8
+    restart: unless-stopped
+    networks:
+      - internal-afo
+    volumes:
+      - redis-afo:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  db-afo:
+    image: docker.io/library/postgres:17
+    restart: unless-stopped
+    networks:
+      - internal-afo
+    volumes:
+      - db-afo:/var/lib/postgresql/data
+    environment:
+      POSTGRES_DB: paperless
+      POSTGRES_USER: paperless
+      POSTGRES_PASSWORD: paperless
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "paperless"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  gotenberg-afo:
+    image: docker.io/gotenberg/gotenberg:8.22
+    restart: unless-stopped
+    command:
+      - "gotenberg"
+      - "--chromium-disable-javascript=true"
+      - "--chromium-allow-list=file:///tmp/.*"
+    networks:
+      - internal-afo
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  tika-afo:
+    image: docker.io/apache/tika:latest
+    restart: unless-stopped
+    networks:
+      - internal-afo
+
+  webserver-afo:
+    image: ghcr.io/paperless-ngx/paperless-ngx:latest
+    restart: unless-stopped
+    depends_on:
+      - db-afo
+      - broker-afo
+      - gotenberg-afo
+      - tika-afo
+    networks:
+      - internal-afo
+    ports:
+      - "8889:8000"  # Different from 8888 in the other compose
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    volumes:
+      - /Users/afo/paperless/afo/data:/usr/src/paperless/data
+      - /Users/afo/paperless/afo/media:/usr/src/paperless/media
+      - /Users/afo/paperless/afo/export:/usr/src/paperless/export
+      - /Users/afo/paperless/afo/consume:/usr/src/paperless/consume
+    env_file: docker-compose.env
+    environment:
+      PAPERLESS_REDIS: redis://broker-afo:6379
+      PAPERLESS_DBHOST: db-afo
+      PAPERLESS_TIKA_GOTENBERG_ENDPOINT: http://gotenberg-afo:3000
+      PAPERLESS_TIKA_ENDPOINT: http://tika-afo:9998
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+volumes:
+  db-afo:
+  redis-afo:
