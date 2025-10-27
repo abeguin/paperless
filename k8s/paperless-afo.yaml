@@ -218,3 +218,176 @@ spec:
                 name: paperless-web
                 port:
                   number: 8000
+---
+###############################################################################
+# Backup CronJob
+###############################################################################
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: paperless-backup
+  namespace: paperless-afo
+spec:
+  schedule: "0 12 * * 3"  # Every Monday at 03:00
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: backup
+              image: bitnami/postgresql:18
+              env:
+                - name: PGHOST
+                  value: db-postgresql.paperless-afo.svc.cluster.local
+                - name: PGUSER
+                  valueFrom:
+                    secretKeyRef:
+                      name: paperless-db-secret
+                      key: username
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: paperless-db-secret
+                      key: password
+                - name: PGDATABASE
+                  valueFrom:
+                    secretKeyRef:
+                      name: paperless-db-secret
+                      key: database
+              volumeMounts:
+                - name: data
+                  mountPath: /data
+                - name: media
+                  mountPath: /media
+                - name: export
+                  mountPath: /export
+                - name: consume
+                  mountPath: /consume
+                - name: backup
+                  mountPath: /backups
+              command:
+                - /bin/sh
+                - -c
+                - |
+                  set -euo pipefail
+                  apk add --no-cache postgresql-client tar gzip
+
+                  TS=$(date +'%Y-%m-%d_%H-%M-%S')
+                  BACKUP_DIR="/tmp/backup-$TS"
+                  BACKUP_FILE="/backups/paperless-backup-$TS.tar.gz"
+
+                  mkdir -p "$BACKUP_DIR"
+                  echo "🗄️ Starting backup at $TS"
+
+                  # PostgreSQL dump
+                  pg_dump -Fc -h "$PGHOST" -U "$PGUSER" -d "$PGDATABASE" > "$BACKUP_DIR/paperless-db.dump"
+
+                  # Copy application volumes
+                  mkdir -p "$BACKUP_DIR/files"
+                  cp -r /data /media /export /consume "$BACKUP_DIR/files/"
+
+                  # Compute checksums for reference
+                  find "$BACKUP_DIR/files" -type f -exec sha256sum {} \; | sort -k2 > "$BACKUP_DIR/previous-checksums.txt"
+
+                  # Create archive
+                  tar -czf "$BACKUP_FILE" -C /tmp "backup-$TS"
+
+                  # Clean temporary folder
+                  rm -rf "$BACKUP_DIR"
+
+                  # Cleanup old backups (keep last 3)
+                  ls -1t /backups/paperless-backup-*.tar.gz | tail -n +4 | xargs -r rm -f
+
+                  echo "✅ Backup completed successfully: $BACKUP_FILE"
+          volumes:
+            - name: data
+              hostPath:
+                path: /Users/afo/paperless/afo/data
+            - name: media
+              hostPath:
+                path: /Users/afo/paperless/afo/media
+            - name: export
+              hostPath:
+                path: /Users/afo/paperless/afo/export
+            - name: consume
+              hostPath:
+                path: /Users/afo/paperless/afo/consume
+            - name: backup
+              hostPath:
+                path: /Users/afo/paperless/afo/backups
+---
+###############################################################################
+# Test restore CronJob
+###############################################################################
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: paperless-restore-test
+  namespace: paperless-afo
+spec:
+  schedule: "0 14 * * 3"  # 2 hours after backup
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: restore-test
+              image: alpine:3.20
+              volumeMounts:
+                - name: backup
+                  mountPath: /backups
+                - name: restore
+                  mountPath: /restore-test
+              command:
+                - /bin/sh
+                - -c
+                - |
+                  set -euo pipefail
+                  apk add --no-cache postgresql-client tar gzip
+
+                  TS=$(date +'%Y-%m-%d_%H-%M-%S')
+                  BACKUP_FILE=$(ls -1t /backups/paperless-backup-*.tar.gz | head -1)
+
+                  echo "🛠️ Starting restore test at $TS"
+                  mkdir -p /restore-test
+                  
+                  # Extract latest backup
+                  tar -xzf "$BACKUP_FILE" -C /restore-test --strip-components=1
+                  
+                  # Restore database
+                  pg_ctl -D /var/lib/postgresql/data -o "-p 55432" -l /tmp/pg.log initdb
+                  pg_ctl -D /var/lib/postgresql/data -o "-p 55432" -l /tmp/pg.log start
+                  createdb -p 55432 testdb
+                  pg_restore -p 55432 -d testdb /restore-test/paperless-db.dump
+                  echo "✅ DB restore OK."
+                  
+                  # Verify application volumes
+                  for d in data media export consume; do
+                    [ -d "/restore-test/$d" ] && echo "📁 Found $d" || { echo "❌ Missing $d"; exit 1; }
+                  done
+                  
+                  # Compute checksums
+                  find /restore-test/{data,media,export,consume} -type f -exec sha256sum {} \; | sort -k 2 > /verify/latest-checksums.txt
+                  if [ -f /restore-test/previous-checksums.txt ]; then
+                    # Compare checksums
+                    diff -u /restore-test/previous-checksums.txt /verify/latest-checksums.txt > /verify/diff.txt || true
+                    [ -s /verify/diff.txt ] && echo "⚠️ Differences detected" || echo "✅ No differences"
+                  fi
+                  pg_ctl -D /var/lib/postgresql/data stop
+                  rm -rf /restore-test
+                  echo "🎉 Verification done."
+          volumes:
+            - name: backup
+              hostPath:
+                path: /Users/afo/paperless/afo/backups
+            - name: restore
+              emptyDir: { }
+
+
+

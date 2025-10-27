@@ -62,8 +62,16 @@ helm repo update
 
 ```bash
 helm install redis bitnami/redis \
---namespace paperless-afo \
---set auth.enabled=false
+  --namespace paperless-afo \
+  --set auth.enabled=false \
+  --version 23.2.2
+```
+
+```bash
+helm install redis bitnami/redis \
+  --namespace paperless-kleis \
+  --set auth.enabled=false \
+  --version 23.2.2
 ```
 
 #### Install postgres
@@ -80,7 +88,9 @@ kubectl create secret generic paperless-db-secret \
 ```bash
 helm install db bitnami/postgresql \
   --namespace paperless-kleis \
-  -f $GIT_ROOT/k8s/postgres-values.yaml
+  -f $GIT_ROOT/k8s/postgres-values.yaml \
+  --version 18.1.3
+  
 ```
 
 ```bash
@@ -95,7 +105,9 @@ kubectl create secret generic paperless-db-secret \
 ```bash
 helm install db bitnami/postgresql \
   --namespace paperless-afo \
-  -f $GIT_ROOT/k8s/postgres-values.yaml
+  -f $GIT_ROOT/k8s/postgres-values.yaml \
+  --version 18.1.3
+ 
 ```
 
 #### Install paperless
@@ -131,5 +143,72 @@ kubectl run pg-client --rm -it \
 ```
 
 
+## Backups
 
+There is a cronjob to backup postgresql and media, consume, export and data folders.
 
+### Restore procedure
+
+#### Locate the backup
+
+```bash
+ls /Users/afo/paperless/afo/backups
+# paperless-backup-20251027_0300.tar.gz
+```
+
+#### Extract the backup locally 
+
+```bash
+cd /tmp
+tar -xzf /Users/afo/paperless/afo/backups/paperless-backup-20251027_0300.tar.gz
+```
+
+You'll now have: 
+
+```
+/tmp/
+├── paperless-db.dump
+├── data/
+├── media/
+├── export/
+└── consume/
+```
+
+#### Restore the database  
+
+Copy the dump to the postgresql pod:
+```bash
+kubectl cp /tmp/paperless-db.dump paperless-afo/db-postgresql-0:/tmp/
+```
+
+```bash
+kubectl exec -it -n paperless-afo svc/db-postgresql -c postgresql -- bash
+```
+
+Inside the pod:
+
+```bash
+# Drop and recreate database (optional)
+psql -U postgres -c "DROP DATABASE IF EXISTS paperless;"
+psql -U postgres -c "CREATE DATABASE paperless OWNER paperless;"
+
+# Restore
+pg_restore -U paperless -d paperless < /tmp/paperless-db.dump
+```
+
+#### Restore the media, export and consume folders
+
+Simply copy the folders to the hostPath
+
+```bash
+sudo cp -r /tmp/data/* /Users/afo/paperless/afo/data/
+sudo cp -r /tmp/media/* /Users/afo/paperless/afo/media/
+sudo cp -r /tmp/export/* /Users/afo/paperless/afo/export/
+sudo cp -r /tmp/consume/* /Users/afo/paperless/afo/consume/
+```
+
+#### Restart the pod
+
+```bash
+kubectl rollout restart deployment/paperless -n paperless-afo
+```
