@@ -1,0 +1,220 @@
+###############################################################################
+# ConfigMap for Paperless environment variables
+###############################################################################
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: paperless-env
+  namespace: paperless-kleis
+data:
+  PAPERLESS_OCR_LANGUAGE: "fra"
+  PAPERLESS_OCR_LANGUAGES: "eng deu"
+  PAPERLESS_OCR_USER_ARGS: '{"invalidate_digital_signatures": true}'
+  PAPERLESS_CONSUMER_RECURSIVE: "true"
+  PAPERLESS_CONSUMER_SUBDIRS_AS_TAGS: "true"
+  PAPERLESS_TIKA_ENABLED: "true"
+  PAPERLESS_TASK_WORKERS: "3"
+  PAPERLESS_THREADS_PER_WORKER: "4"
+  PAPERLESS_FILENAME_FORMAT: "{{ correspondent }}/{{ created_year }}/{{ created_year }}-{{ created_month }}-{{ created_day }}-{{ title }}"
+  PAPERLESS_FORCE_HTTPS: "false"
+  USERMAP_UID: "501"
+  USERMAP_GID: "20"
+  PAPERLESS_REDIS: "redis://redis-master.paperless-kleis.svc.cluster.local:6379"
+  PAPERLESS_DBHOST: "db-postgresql.paperless-kleis.svc.cluster.local"
+  PAPERLESS_TIKA_GOTENBERG_ENDPOINT: "http://gotenberg.paperless-kleis.svc.cluster.local:3000"
+  PAPERLESS_TIKA_ENDPOINT: "http://tika.paperless-kleis.svc.cluster.local:9998"
+  PAPERLESS_PUBLIC_URL: "http://kleis.paperless"
+---
+###############################################################################
+# Gotenberg Deployment & Service
+###############################################################################
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gotenberg
+  namespace: paperless-kleis
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: gotenberg
+  template:
+    metadata:
+      labels:
+        app: gotenberg
+    spec:
+      containers:
+        - name: gotenberg
+          image: gotenberg/gotenberg:8.22
+          args:
+            - "gotenberg"
+            - "--chromium-disable-javascript=true"
+            - "--chromium-allow-list=file:///tmp/.*"
+          ports:
+            - containerPort: 3000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gotenberg
+  namespace: paperless-kleis
+spec:
+  selector:
+    app: gotenberg
+  ports:
+    - port: 3000
+      targetPort: 3000
+---
+###############################################################################
+# Tika Deployment & Service
+###############################################################################
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tika
+  namespace: paperless-kleis
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: tika
+  template:
+    metadata:
+      labels:
+        app: tika
+    spec:
+      containers:
+        - name: tika
+          image: apache/tika:latest
+          ports:
+            - containerPort: 9998
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tika
+  namespace: paperless-kleis
+spec:
+  selector:
+    app: tika
+  ports:
+    - port: 9998
+      targetPort: 9998
+---
+###############################################################################
+# Paperless-NGX Deployment
+###############################################################################
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: paperless
+  namespace: paperless-kleis
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: paperless
+  template:
+    metadata:
+      labels:
+        app: paperless
+    spec:
+      containers:
+        - name: web
+          image: ghcr.io/paperless-ngx/paperless-ngx:latest
+          ports:
+            - containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: paperless-env
+          env:
+            - name: PAPERLESS_DBUSER
+              valueFrom:
+                secretKeyRef:
+                  name: paperless-db-secret
+                  key: username
+            - name: PAPERLESS_DBPASS
+              valueFrom:
+                secretKeyRef:
+                  name: paperless-db-secret
+                  key: password
+            - name: PAPERLESS_DBNAME
+              valueFrom:
+                secretKeyRef:
+                  name: paperless-db-secret
+                  key: database
+          volumeMounts:
+            - name: data
+              mountPath: /usr/src/paperless/data
+            - name: media
+              mountPath: /usr/src/paperless/media
+            - name: export
+              mountPath: /usr/src/paperless/export
+            - name: consume
+              mountPath: /usr/src/paperless/consume
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 8000
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8000
+            initialDelaySeconds: 15
+            periodSeconds: 15
+            timeoutSeconds: 5
+      volumes:
+        - name: data
+          hostPath:
+            path: /Users/afo/paperless/kleis/data
+            type: Directory
+        - name: media
+          hostPath:
+            path: /Users/afo/paperless/kleis/media
+            type: Directory
+        - name: export
+          hostPath:
+            path: /Users/afo/paperless/kleis/export
+            type: Directory
+        - name: consume
+          hostPath:
+            path: /Users/afo/paperless/kleis/consume
+            type: Directory
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: paperless-web
+  namespace: paperless-kleis
+spec:
+  selector:
+    app: paperless
+  ports:
+    - port: 8000
+      targetPort: 8000
+---
+###############################################################################
+# Traefik Ingress
+###############################################################################
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: paperless
+  namespace: paperless-kleis
+  annotations:
+    kubernetes.io/ingress.class: traefik
+spec:
+  rules:
+    - host: kleis.paperless
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: paperless-web
+                port:
+                  number: 8000

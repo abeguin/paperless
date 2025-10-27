@@ -1,0 +1,23 @@
+auth:
+  # Keep your existing secret if already created and working
+  existingSecret: paperless-db-secret
+
+  # Make sure these match the keys inside that secret
+  secretKeys:
+    userPasswordKey: password
+    postgresPasswordKey: postgres-password
+    usernameKey: username
+    databaseKey: database
+
+  # Auto-create the DB and user if not found
+  username: paperless
+  database: paperless
+
+primary:
+  persistence:
+    enabled: true
+    size: 1Gi
+
+# Optional: make PostgreSQL listen to other pods in namespace
+networkPolicy:
+  enabled: false
