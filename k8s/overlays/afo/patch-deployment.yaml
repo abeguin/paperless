@@ -1,0 +1,21 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: paperless
+  namespace: paperless-afo
+spec:
+  template:
+    spec:
+      volumes:
+        - name: data
+          hostPath:
+            path: /Users/afo/paperless/afo/data
+        - name: media
+          hostPath:
+            path: /Users/afo/paperless/afo/media
+        - name: export
+          hostPath:
+            path: /Users/afo/paperless/afo/export
+        - name: consume-host
+          hostPath:
+            path: /Users/afo/paperless/afo/consume

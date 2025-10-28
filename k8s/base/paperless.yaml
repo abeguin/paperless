@@ -1,0 +1,127 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: paperless
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: paperless
+  template:
+    metadata:
+      labels:
+        app: paperless
+    spec:
+      containers:
+        - name: web
+          image: ghcr.io/paperless-ngx/paperless-ngx:latest
+          ports:
+            - containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: paperless-env
+          env:
+            - name: PAPERLESS_DBUSER
+              valueFrom:
+                secretKeyRef:
+                  name: paperless-db-secret
+                  key: username
+            - name: PAPERLESS_DBPASS
+              valueFrom:
+                secretKeyRef:
+                  name: paperless-db-secret
+                  key: password
+            - name: PAPERLESS_DBNAME
+              valueFrom:
+                secretKeyRef:
+                  name: paperless-db-secret
+                  key: database
+          volumeMounts:
+            - name: data
+              mountPath: /usr/src/paperless/data
+            - name: media
+              mountPath: /usr/src/paperless/media
+            - name: export
+              mountPath: /usr/src/paperless/export
+            - name: consume-tmp
+              mountPath: /usr/src/paperless/consume
+          resources:
+            requests:
+              cpu: "0.5"
+              memory: "2Gi"
+            limits:
+              cpu: "4"
+              memory: "4Gi"
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 8000
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8000
+            initialDelaySeconds: 15
+            periodSeconds: 15
+            timeoutSeconds: 5
+
+        - name: consume-sync
+          image: alpine:3.20
+          resources:
+            requests:
+              cpu: "0.25"
+              memory: "128Mi"
+            limits:
+              cpu: "0.5"
+              memory: "256Mi"
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -e
+              apk add --no-cache rsync inotify-tools
+              mkdir -p /mnt/consume /usr/src/paperless/consume
+              echo "📦 Starting consume folder sync (host -> tmpfs)..."
+              while true; do
+                rsync -a --delete /mnt/consume/ /usr/src/paperless/consume/
+                inotifywait -r -e modify,create,delete /mnt/consume || sleep 1
+              done
+          volumeMounts:
+            - name: consume-host
+              mountPath: /mnt/consume
+            - name: consume-tmp
+              mountPath: /usr/src/paperless/consume
+
+      volumes:
+        - name: data
+          hostPath:
+            path: /data
+            type: Directory
+        - name: media
+          hostPath:
+            path: /media
+            type: Directory
+        - name: export
+          hostPath:
+            path: /export
+            type: Directory
+        - name: consume-host
+          hostPath:
+            path: /consume
+            type: Directory
+        - name: consume-tmp
+          emptyDir:
+            medium: "Memory"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: paperless-web
+spec:
+  selector:
+    app: paperless
+  ports:
+    - port: 8000
+      targetPort: 8000

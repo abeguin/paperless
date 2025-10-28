@@ -1,0 +1,26 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: paperless-backup
+  namespace: paperless-afo
+spec:
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          volumes:
+            - name: data
+              hostPath:
+                path: /Users/afo/paperless/afo/data
+            - name: media
+              hostPath:
+                path: /Users/afo/paperless/afo/media
+            - name: export
+              hostPath:
+                path: /Users/afo/paperless/afo/export
+            - name: consume
+              hostPath:
+                path: /Users/afo/paperless/afo/consume
+            - name: backup
+              hostPath:
+                path: /Users/afo/paperless/afo/backups

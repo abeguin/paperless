@@ -1,0 +1,16 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: paperless-restore-test
+  namespace: paperless-kleis
+spec:
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          volumes:
+            - name: backup
+              hostPath:
+                path: /Users/afo/paperless/kleis/backups
+            - name: restore
+              emptyDir: { }

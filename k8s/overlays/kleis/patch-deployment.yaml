@@ -1,0 +1,21 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: paperless
+  namespace: paperless-kleis
+spec:
+  template:
+    spec:
+      volumes:
+        - name: data
+          hostPath:
+            path: /Users/afo/paperless/kleis/data
+        - name: media
+          hostPath:
+            path: /Users/afo/paperless/kleis/media
+        - name: export
+          hostPath:
+            path: /Users/afo/paperless/kleis/export
+        - name: consume-host
+          hostPath:
+            path: /Users/afo/paperless/kleis/consume

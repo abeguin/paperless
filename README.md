@@ -113,11 +113,11 @@ helm install db bitnami/postgresql \
 #### Install paperless
 
 ```bash
-kubectl apply -f $GIT_ROOT/k8s/paperless-afo.yaml
+kubectl apply -k $GIT_ROOT/k8s/overlays/afo
 ```
 
 ```bash
-kubectl apply -f $GIT_ROOT/k8s/paperless-kleis.yaml
+kubectl apply -k $GIT_ROOT/k8s/overlays/kleis
 ```
 
 ### Tasks
@@ -167,6 +167,7 @@ You'll now have:
 
 ```
 /tmp/
+├── previous-checksums.txt
 ├── paperless-db.dump
 ├── data/
 ├── media/

@@ -1,0 +1,25 @@
+namespace: paperless-afo
+resources:
+  - ../../base
+
+patches:
+  - path: patch-ingress.yaml
+    target:
+      kind: Ingress
+      name: paperless
+  - path: patch-configmap.yaml
+    target:
+      kind: ConfigMap
+      name: paperless-env
+  - path: patch-backup.yaml
+    target:
+      kind: CronJob
+      name: paperless-backup
+  - path: patch-restore-test.yaml
+    target:
+      kind: CronJob
+      name: paperless-restore-test
+  - path: patch-deployment.yaml
+    target:
+      kind: Deployment
+      name: paperless

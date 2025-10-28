@@ -1,0 +1,26 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: paperless-backup
+  namespace: paperless-kleis
+spec:
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          volumes:
+            - name: data
+              hostPath:
+                path: /Users/afo/paperless/kleis/data
+            - name: media
+              hostPath:
+                path: /Users/afo/paperless/kleis/media
+            - name: export
+              hostPath:
+                path: /Users/afo/paperless/kleis/export
+            - name: consume
+              hostPath:
+                path: /Users/afo/paperless/kleis/consume
+            - name: backup
+              hostPath:
+                path: /Users/afo/paperless/kleis/backups
