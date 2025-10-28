@@ -1,5 +1,5 @@
 ###############################################################################
-# ConfigMap for Paperless environment variables
+# ConfigMap pour Paperless
 ###############################################################################
 apiVersion: v1
 kind: ConfigMap
@@ -13,8 +13,8 @@ data:
   PAPERLESS_CONSUMER_RECURSIVE: "true"
   PAPERLESS_CONSUMER_SUBDIRS_AS_TAGS: "true"
   PAPERLESS_TIKA_ENABLED: "true"
-  PAPERLESS_TASK_WORKERS: "3"
-  PAPERLESS_THREADS_PER_WORKER: "4"
+  PAPERLESS_TASK_WORKERS: "4"
+  PAPERLESS_THREADS_PER_WORKER: "2"
   PAPERLESS_FILENAME_FORMAT: "{{ correspondent }}/{{ created_year }}/{{ created_year }}-{{ created_month }}-{{ created_day }}-{{ title }}"
   PAPERLESS_FORCE_HTTPS: "false"
   USERMAP_UID: "501"
@@ -26,7 +26,7 @@ data:
   PAPERLESS_PUBLIC_URL: "http://afo.paperless"
 ---
 ###############################################################################
-# Gotenberg Deployment & Service
+# Gotenberg Deployment & Service (with resources)
 ###############################################################################
 apiVersion: apps/v1
 kind: Deployment
@@ -52,6 +52,13 @@ spec:
             - "--chromium-allow-list=file:///tmp/.*"
           ports:
             - containerPort: 3000
+          resources:
+            requests:
+              cpu: "0.5"
+              memory: "512Mi"
+            limits:
+              cpu: "1"
+              memory: "1Gi"
 ---
 apiVersion: v1
 kind: Service
@@ -66,7 +73,7 @@ spec:
       targetPort: 3000
 ---
 ###############################################################################
-# Tika Deployment & Service
+# Tika Deployment & Service (with resources)
 ###############################################################################
 apiVersion: apps/v1
 kind: Deployment
@@ -88,6 +95,13 @@ spec:
           image: apache/tika:latest
           ports:
             - containerPort: 9998
+          resources:
+            requests:
+              cpu: "0.5"
+              memory: "512Mi"
+            limits:
+              cpu: "1"
+              memory: "1Gi"
 ---
 apiVersion: v1
 kind: Service
@@ -102,7 +116,7 @@ spec:
       targetPort: 9998
 ---
 ###############################################################################
-# Paperless-NGX Deployment
+# Paperless-NGX Deployment with tmpfs /consume + sync sidecar + resources
 ###############################################################################
 apiVersion: apps/v1
 kind: Deployment
@@ -150,8 +164,15 @@ spec:
               mountPath: /usr/src/paperless/media
             - name: export
               mountPath: /usr/src/paperless/export
-            - name: consume
+            - name: consume-tmp
               mountPath: /usr/src/paperless/consume
+          resources:
+            requests:
+              cpu: "2"
+              memory: "2Gi"
+            limits:
+              cpu: "4"
+              memory: "4Gi"
           livenessProbe:
             httpGet:
               path: /
@@ -166,6 +187,35 @@ spec:
             initialDelaySeconds: 15
             periodSeconds: 15
             timeoutSeconds: 5
+
+        - name: consume-sync
+          image: alpine:3.20
+          # lightweight resources for the sync sidecar
+          resources:
+            requests:
+              cpu: "0.25"
+              memory: "128Mi"
+            limits:
+              cpu: "0.5"
+              memory: "256Mi"
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -e
+              apk add --no-cache rsync inotify-tools
+              mkdir -p /mnt/consume /usr/src/paperless/consume
+              echo "📦 Starting consume folder sync (host -> tmpfs)..."
+              while true; do
+                rsync -a --delete /mnt/consume/ /usr/src/paperless/consume/
+                inotifywait -r -e modify,create,delete /mnt/consume || sleep 1
+              done
+          volumeMounts:
+            - name: consume-host
+              mountPath: /mnt/consume
+            - name: consume-tmp
+              mountPath: /usr/src/paperless/consume
+
       volumes:
         - name: data
           hostPath:
@@ -179,10 +229,13 @@ spec:
           hostPath:
             path: /Users/afo/paperless/afo/export
             type: Directory
-        - name: consume
+        - name: consume-host
           hostPath:
             path: /Users/afo/paperless/afo/consume
             type: Directory
+        - name: consume-tmp
+          emptyDir:
+            medium: "Memory"
 ---
 apiVersion: v1
 kind: Service
@@ -197,7 +250,7 @@ spec:
       targetPort: 8000
 ---
 ###############################################################################
-# Traefik Ingress
+# Ingress Traefik
 ###############################################################################
 apiVersion: networking.k8s.io/v1
 kind: Ingress
@@ -218,6 +271,7 @@ spec:
                 name: paperless-web
                 port:
                   number: 8000
+
 ---
 ###############################################################################
 # Backup CronJob
