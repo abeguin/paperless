@@ -13,26 +13,26 @@
 
       perSystem = { system, pkgs, ... }:
         let
-          commonPackages = builtins.attrValues inputs.common-pkgs.packages.${system};
-          k8sPackages = with pkgs; commonPackages ++ [
-            kubectl
-            #helm # helm is not available for aarch64-darwin, please install it with another package manager
-            k9s
-          ];
-        in
-        {
+          commonPackages =
+            builtins.attrValues inputs.common-pkgs.packages.${system};
+          k8sPackages = with pkgs;
+            commonPackages ++ [
+              kubectl
+              #helm # helm is not available for aarch64-darwin, please install it with another package manager
+              k9s
+              argocd
+            ];
+        in {
           devShells.default = pkgs.mkShell {
             name = "k8s dev shell";
             packages = k8sPackages;
           };
 
           # expose packages for root flake
-          packages = builtins.listToAttrs (map
-            (pkg: {
-              name = pkg.pname or "unnamed";
-              value = pkg;
-            })
-            k8sPackages);
+          packages = builtins.listToAttrs (map (pkg: {
+            name = pkg.pname or "unnamed";
+            value = pkg;
+          }) k8sPackages);
         };
     };
 }
