@@ -3,7 +3,7 @@ kind: CronJob
 metadata:
   name: paperless-backup
 spec:
-  schedule: "0 12 * * 3"
+  schedule: "0 13 * * *"
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 1
   jobTemplate:
@@ -100,7 +100,7 @@ kind: CronJob
 metadata:
   name: paperless-restore-test
 spec:
-  schedule: "0 14 * * 3"
+  schedule: "30 13 * * *"
   successfulJobsHistoryLimit: 1
   failedJobsHistoryLimit: 1
   jobTemplate:
